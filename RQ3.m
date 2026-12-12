@@ -1,291 +1,157 @@
 clear; clc; close all;
 
-rootDir = '';
-scriptDir = fileparts(mfilename('fullpath'));
-candidates = {scriptDir, fullfile(scriptDir, 'Assignment1'), pwd, fullfile(pwd, 'Assignment1')};
-for q = 1:numel(candidates)
-    if isfile(fullfile(candidates{q}, 'participants.csv'))
-        rootDir = candidates{q};
-        break
-    end
-end
-if isempty(rootDir)
-    error(['participants.csv not found. Set rootDir manually at the top of the ' ...
-           'script (full path of the Assignment1 folder).']);
-end
+roots = {fileparts(mfilename('fullpath')), fullfile(fileparts(mfilename('fullpath')), 'Assignment1'), ...
+         pwd, fullfile(pwd, 'Assignment1')};
+ok = find(cellfun(@(r) isfile(fullfile(r, 'participants.csv')), roots), 1);
+if isempty(ok), error('participants.csv not found. Set rootDir manually.'); end
+rootDir = roots{ok};
 fprintf('Using data folder: %s\n', rootDir);
 
-bellDir    = fullfile(rootDir, 'BELL_TEST');
-partFile   = fullfile(rootDir, 'participants.csv');
-outDir     = fullfile(rootDir, 'results_RQ3');
-N_TARGETS  = 35;                                    % target bells per trial
-CONDITIONS = ["ST" "AP" "ML" "FO"];
+outDir = fullfile(rootDir, 'results_RQ3');
 if ~exist(outDir, 'dir'), mkdir(outDir); end
 
-%% DATA
-% participants.csv: ';' separated, decimal comma, UTF-8 with BOM
-P = readtable(partFile, 'Delimiter', ';', 'DecimalSeparator', ',', ...
-    'TextType', 'string', 'Encoding', 'UTF-8', 'VariableNamingRule', 'preserve');
-nP = height(P);
+N_TARGETS  = 35;                                  % target bells per trial
+CONDITIONS = ["ST" "AP" "ML" "FO"];
+groups     = ["A" "B" "C"];
+grpColors  = [0 0.447 0.741; 0.850 0.325 0.098; 0.929 0.694 0.125];  % A blue, B orange, C yellow
+grpMarkers = {'o', 's', 'd'};
+grpOffsets = [-0.12 0 0.12];                      % small x-shift so error bars do not overlap
 
-% Arrays (participant x condition x variable): 1 = % correct, 2 = n correct, 3 = errors
+%% DATA  
+P   = readtable(fullfile(rootDir, 'participants.csv'), 'Delimiter', ';', 'DecimalSeparator', ',', ...
+        'TextType', 'string', 'Encoding', 'UTF-8', 'VariableNamingRule', 'preserve');
+nP  = height(P);
+GRP = upper(strtrim(P.Group));
 DATA = nan(nP, 4, 3);
-ORD  = nan(nP, 4);              % presentation order of each condition
-GRP  = strings(nP, 1);
-PID  = strings(nP, 1);
 
 for i = 1:nP
-    PID(i) = strtrim(P.Participant_ID(i));
-    GRP(i) = upper(strtrim(P.Group(i)));
-
-    scoreFile = fullfile(bellDir, PID(i), 'bell_Scores.csv');
-    if ~isfile(scoreFile)
-        warning('File %s not found, skipping %s', scoreFile, PID(i));
-        continue
-    end
-    S = readScores(scoreFile);
-
-    % Trial where Dual_1 starts: groups A and B -> 14; group C -> 2
-    if GRP(i) == "C", startTrial = 2; else, startTrial = 14; end
-
+    S = readScores(fullfile(rootDir, 'BELL_TEST', P.Participant_ID(i), 'bell_Scores.csv'));
+    if GRP(i) == "C", firstTrial = 2; else, firstTrial = 14; end
     for k = 1:4
-        cond = upper(strtrim(P.(sprintf('Dual_%d', k))(i)));
-        c = find(CONDITIONS == cond, 1);
-        if isempty(c)
-            warning('%s: condition "%s" not recognized', PID(i), cond);
-            continue
-        end
-        trial = startTrial + k - 1;
-        r = find(S.Trial == trial, 1);
+        c = find(CONDITIONS == upper(strtrim(P.(sprintf('Dual_%d', k))(i))));
+        assert(~isempty(c), 'Unknown condition for %s', P.Participant_ID(i));
+        r = find(S.Trial == firstTrial + k - 1, 1);
         if isempty(r) || isnan(S.N_Bells_40s(r))
             warning('%s: trial %d (%s) has no valid score, excluded from paired analysis', ...
-                PID(i), trial, cond);
+                P.Participant_ID(i), firstTrial + k - 1, CONDITIONS(c));
             continue
         end
-        bells  = S.N_Bells_40s(r);
-        errors = S.N_Errors_40s(r);
-        DATA(i, c, 1) = 100 * bells / N_TARGETS;
-        DATA(i, c, 2) = bells;
-        DATA(i, c, 3) = errors;
-        ORD(i, c)     = k;
+        DATA(i, c, :) = [100 * S.N_Bells_40s(r) / N_TARGETS, S.N_Bells_40s(r), S.N_Errors_40s(r)];
     end
 end
 
-complete = all(~isnan(DATA(:, :, 1)), 2);   % participants with all 4 conditions
-fprintf('Participants in list: %d\n', nP);
-fprintf('Participants with all 4 conditions: %d\n', sum(complete));
+complete = all(~isnan(DATA(:, :, 1)), 2);         % participants with all 4 conditions
+Gc = GRP(complete);                               % group of each complete-case participant
+fprintf('Participants in list: %d | with all 4 conditions: %d\n', nP, sum(complete));
 
-% Table to save
-T = table();
-for c = 1:4
-    Tc = table(PID, GRP, repmat(CONDITIONS(c), nP, 1), ORD(:, c), ...
-        DATA(:, c, 1), DATA(:, c, 2), DATA(:, c, 3), ...
-        'VariableNames', {'Participant','Group','Condition','Order', ...
-                          'Bells_pct','Bells','Errors'});
-    T = [T; Tc]; %#ok<AGROW>
-end
-T = T(~isnan(T.Bells), :);
-writetable(T, fullfile(outDir, 'RQ3_long_table.csv'));
+grpLabels = arrayfun(@(g) sprintf('Group %s (n = %d)', g, sum(Gc == g)), groups, 'UniformOutput', false);
 
-%% ANALYSIS
+%% ANALYSIS + FIGURES 
 varNames  = {'Bells_pct', 'Bells', 'Errors'};
 varLabels = {'Correct bells (%)', 'Correct bells (n)', 'Errors (n)'};
 varTitles = {'Correct bells (%) by postural condition', ...
              'Number of correct bells by postural condition', ...
              'Number of errors by postural condition'};
+pairs = nchoosek(1:4, 2);
+pairName = CONDITIONS(pairs(:, 1))' + " vs " + CONDITIONS(pairs(:, 2))';
 
 for v = 1:3
-    X = DATA(complete, :, v);             % same participants for all variables
+    X = DATA(complete, :, v);                     % same participants for all variables
     n = size(X, 1);
-    k = numel(CONDITIONS);
 
-    % --- Descriptive statistics
-    desc = table(CONDITIONS', mean(X)', std(X)', median(X)', repmat(n, k, 1), ...
-        'VariableNames', {'Condition', 'Mean', 'SD', 'Median', 'n'});
+    % Descriptive statistics (all groups pooled)
+    desc = table(CONDITIONS', mean(X)', std(X)', median(X)', ...
+        'VariableNames', {'Condition', 'Mean', 'SD', 'Median'});
     fprintf('\n===== %s (n = %d) =====\n', varNames{v}, n);
     disp(desc);
 
-    % --- Friedman test
-    [chi2, pF, W] = friedmanTest(X);
-    fprintf('Friedman: chi2(%d) = %.3f, p = %.4f, Kendall W = %.3f\n', k - 1, chi2, pF, W);
+    % Repeated-measures ANOVA
+    A = rmAnova(X);
+    fprintf('RM-ANOVA: F(%d,%d) = %.3f, p = %.4f | Greenhouse-Geisser: eps = %.3f, p = %.4f | partial eta2 = %.3f\n', ...
+        A.df1, A.df2, A.F, A.p, A.eps, A.pGG, A.eta2p);
 
-    % --- Post-hoc: paired Wilcoxon + Holm correction
-    pairs = nchoosek(1:k, 2);
-    nPairs = size(pairs, 1);
-    pairName = strings(nPairs, 1);
-    pRaw = nan(nPairs, 1);
-    for j = 1:nPairs
-        a = pairs(j, 1); b = pairs(j, 2);
-        pairName(j) = CONDITIONS(a) + " vs " + CONDITIONS(b);
-        pRaw(j) = signRankTest(X(:, a), X(:, b));
-    end
-    pHolm = holmCorrection(pRaw);
-    post = table(pairName, pRaw, pHolm, 'VariableNames', {'Pair', 'p_raw', 'p_holm'});
+    % Post-hoc: paired t-tests for the 6 pairs + Holm correction
+    [pRaw, tStat] = arrayfun(@(j) pairedT(X(:, pairs(j, 1)), X(:, pairs(j, 2))), (1:size(pairs, 1))');
+    post = table(pairName, tStat, pRaw, holmCorrection(pRaw), ...
+        'VariableNames', {'Pair', 't', 'p_raw', 'p_holm'});
     disp(post);
 
     writetable(desc, fullfile(outDir, sprintf('RQ3_%s_descriptives.csv', varNames{v})));
     writetable(post, fullfile(outDir, sprintf('RQ3_%s_posthoc.csv', varNames{v})));
 
-    % --- Figure 1: boxplot + individual data points
-    fig1 = figure('Color', 'w', 'Position', [100 100 560 450]); hold on;
-    drawBoxplot(X, cellstr(CONDITIONS));
-    rng(0);
-    for c = 1:k
-        scatter(c + 0.24 * (rand(n, 1) - 0.5), X(:, c), 18, [0 0.447 0.741], ...
-            'filled', 'MarkerFaceAlpha', 0.5);
+    % Figure: mean +/- SD per group across postural conditions
+    fig = figure('Color', 'w', 'Position', [100 100 700 450]); hold on;
+    h = gobjects(numel(groups), 1);
+    for g = 1:numel(groups)
+        Xg = X(Gc == groups(g), :);
+        h(g) = errorbar((1:4) + grpOffsets(g), mean(Xg, 1), std(Xg, 0, 1), ['-' grpMarkers{g}], ...
+            'Color', grpColors(g, :), 'LineWidth', 1.8, 'CapSize', 6, ...
+            'MarkerSize', 7, 'MarkerFaceColor', grpColors(g, :));
     end
-    plot(1:k, mean(X), 'd', 'MarkerFaceColor', 'k', 'MarkerEdgeColor', 'k');
+    xticks(1:4); xticklabels(CONDITIONS); xlim([0.5 4.5]);
     xlabel('Postural condition'); ylabel(varLabels{v});
-    title({[ varTitles{v}], ...
-           sprintf('n = %d, Friedman p = %.3f', n, pF)});
+    legend(h, grpLabels, 'Location', 'best'); legend boxoff;
+    title({varTitles{v}});
     grid on; box off;
-    print(fig1, fullfile(outDir, sprintf( varNames{v})), '-dpng', '-r300');
-
-    % --- Figure 2: paired lines per participant
-    fig2 = figure('Color', 'w', 'Position', [100 100 560 450]); hold on;
-    for i = 1:n
-        plot(1:k, X(i, :), '-', 'Color', [0.6 0.6 0.6 0.4], 'LineWidth', 0.8);
-    end
-    h = errorbar(1:k, mean(X), std(X), 'ko-', 'LineWidth', 2, 'CapSize', 8, ...
-        'MarkerFaceColor', 'k');
-    xticks(1:k); xticklabels(CONDITIONS); xlim([0.5 k + 0.5]);
-    xlabel('Postural condition'); ylabel(varLabels{v});
-    legend(h, 'Mean \pm SD', 'Location', 'best'); legend boxoff;
-    title({[varTitles{v}]});
-    grid on; box off;
-    print(fig2, fullfile(outDir, sprintf('RQ3_%s_paired.png', varNames{v})), '-dpng', '-r300');
+    print(fig, fullfile(outDir, sprintf('RQ3_%s_groups.png', varNames{v})), '-dpng', '-r300');
 end
 
-%% CONTROL ANALYSES
-% Effect of presentation order (possible learning or fatigue)
-pct = DATA(:, :, 1);
-fprintf('\nPerformance (%%) by presentation order:\n');
-for k = 1:4
-    vals = pct(ORD == k);
-    fprintf('  Order %d: mean = %.2f, SD = %.2f (n = %d)\n', ...
-        k, mean(vals, 'omitnan'), std(vals, 'omitnan'), sum(~isnan(vals)));
-end
-
-% Mean per group and condition
+%% CONTROL: mean % correct per group and condition
+G = cell2mat(arrayfun(@(g) mean(DATA(GRP == g, :, 1), 1, 'omitnan'), groups', 'UniformOutput', false));
 fprintf('\nMean Bells_pct by group and condition:\n');
-groups = ["A" "B" "C"];
-G = nan(numel(groups), 4);
-for g = 1:numel(groups)
-    G(g, :) = mean(pct(GRP == groups(g), :), 1, 'omitnan');
-end
-disp(array2table(G, 'RowNames', cellstr(groups), ...
-    'VariableNames', cellstr(CONDITIONS)));
+disp(array2table(G, 'RowNames', cellstr(groups), 'VariableNames', cellstr(CONDITIONS)));
 
 %% LOCAL FUNCTIONS
 function S = readScores(f)
-% Robust reader for bell_Scores.csv:
-%  - ';' separator, UTF-8 BOM
-%  - zero-padded trials ("01"), text "Nan" entries, empty trailing rows/columns
+% bell_Scores.csv: ';' separator, BOM, "Nan" text, empty trailing rows/columns
     opts = detectImportOptions(f, 'Delimiter', ';', 'Encoding', 'UTF-8');
-    numVars = {'Trial', 'N_Bells_40s', 'N_Errors_40s'};
-    opts = setvartype(opts, numVars, 'double');
-    opts = setvaropts(opts, numVars, 'TreatAsMissing', {'Nan', 'NaN', 'nan', ''});
+    vars = {'Trial', 'N_Bells_40s', 'N_Errors_40s'};
+    opts = setvartype(opts, vars, 'double');
+    opts = setvaropts(opts, vars, 'TreatAsMissing', {'Nan', 'NaN', 'nan', ''});
     S = readtable(f, opts);
-    S = S(:, numVars);
-    S = S(~isnan(S.Trial), :);              % drop empty trailing rows
+    S = S(~isnan(S.Trial), vars);
 end
 
-function r = tiedRank(x)
-% Ranks with ties averaged (replacement for tiedrank). Returns a row vector.
-    x = round(x(:)', 9);                    % avoid floating-point false non-ties
-    [xs, idx] = sort(x);
-    n = numel(x);
-    r = zeros(1, n);
-    i = 1;
-    while i <= n
-        j = i;
-        while j < n && xs(j + 1) == xs(i), j = j + 1; end
-        r(idx(i:j)) = (i + j) / 2;
-        i = j + 1;
-    end
-end
-
-function [chi2, p, W] = friedmanTest(X)
-% Friedman test with tie correction (replacement for friedman).
-% X: n subjects x k conditions. W = Kendall's coefficient of concordance.
+function A = rmAnova(X)
+% One-way repeated-measures ANOVA (X: n subjects x k conditions).
+% p-values from the F distribution via betainc (no toolbox needed).
     [n, k] = size(X);
-    R = zeros(n, k);
-    for i = 1:n
-        R(i, :) = tiedRank(X(i, :));
-    end
-    Rj  = sum(R, 1);
-    num = (k - 1) * sum((Rj - n * (k + 1) / 2) .^ 2);
-    den = sum(R(:) .^ 2) - n * k * (k + 1) ^ 2 / 4;
-    if den <= 0
-        chi2 = 0; p = 1; W = 0; return
-    end
-    chi2 = num / den;
-    p = gammainc(chi2 / 2, (k - 1) / 2, 'upper');   % chi-square upper tail
-    W = chi2 / (n * (k - 1));
+    gm   = mean(X(:));
+    ssC  = n * sum((mean(X, 1) - gm) .^ 2);           % between conditions
+    ssS  = k * sum((mean(X, 2) - gm) .^ 2);           % between subjects
+    ssE  = sum((X(:) - gm) .^ 2) - ssC - ssS;         % error (condition x subject)
+    df1  = k - 1;  df2 = (k - 1) * (n - 1);
+    if ssE <= 0, F = 0; else, F = (ssC / df1) / (ssE / df2); end
+    fP   = @(F, d1, d2) betainc(d2 / (d2 + d1 * F), d2 / 2, d1 / 2);   % upper tail of F
+
+    % Greenhouse-Geisser epsilon (sphericity correction)
+    C = cov(X);  m = mean(C(:));  rm = mean(C, 2);
+    den = (k - 1) * (sum(C(:) .^ 2) - 2 * k * sum(rm .^ 2) + k ^ 2 * m ^ 2);
+    if den > 0, eps = k ^ 2 * (trace(C) / k - m) ^ 2 / den; else, eps = 1; end
+    eps = min(max(eps, 1 / (k - 1)), 1);
+
+    A = struct('F', F, 'df1', df1, 'df2', df2, 'p', fP(F, df1, df2), ...
+               'eps', eps, 'pGG', fP(F, df1 * eps, df2 * eps), 'eta2p', ssC / (ssC + ssE));
 end
 
-function p = signRankTest(a, b)
-% Two-sided paired Wilcoxon signed-rank test (replacement for signrank).
-% Normal approximation with tie and continuity correction.
+function [p, t] = pairedT(a, b)
+% Two-sided paired t-test; p-value from the t distribution via betainc.
     d = a(:) - b(:);
-    d = d(abs(d) > 1e-9);                   % discard zero differences
     n = numel(d);
-    if n == 0, p = 1; return; end
-    ad = round(abs(d), 9);
-    r = tiedRank(ad)';
-    Wplus = sum(r(d > 0));
-    mu = n * (n + 1) / 4;
-    tieTerm = 0;
-    for u = unique(ad)'
-        t = sum(ad == u);
-        tieTerm = tieTerm + (t ^ 3 - t);
+    sd = std(d);
+    if sd == 0
+        if mean(d) == 0, t = 0; p = 1; else, t = Inf; p = 0; end
+        return
     end
-    sigma2 = n * (n + 1) * (2 * n + 1) / 24 - tieTerm / 48;
-    z = max((abs(Wplus - mu) - 0.5) / sqrt(sigma2), 0);
-    p = erfc(z / sqrt(2));                  % two-sided p-value
+    t  = mean(d) / (sd / sqrt(n));
+    df = n - 1;
+    p  = betainc(df / (df + t ^ 2), df / 2, 0.5);
 end
 
 function pAdj = holmCorrection(p)
 % Holm-Bonferroni correction
-    p = p(:);
-    m = numel(p);
-    [ps, idx] = sort(p);
-    adj = zeros(m, 1);
-    runMax = 0;
-    for r = 1:m
-        runMax = max(runMax, (m - r + 1) * ps(r));
-        adj(r) = min(1, runMax);
-    end
+    [ps, idx] = sort(p(:));
+    m = numel(ps);
     pAdj = zeros(m, 1);
-    pAdj(idx) = adj;
-end
-
-function drawBoxplot(X, labels)
-% Simple boxplot (replacement for boxplot): median, quartiles, 1.5*IQR whiskers.
-    k = size(X, 2);
-    w = 0.25;
-    for c = 1:k
-        x = sort(X(~isnan(X(:, c)), c));
-        q1 = quantileSorted(x, 0.25);
-        q2 = quantileSorted(x, 0.50);
-        q3 = quantileSorted(x, 0.75);
-        iqr = q3 - q1;
-        lo = min(x(x >= q1 - 1.5 * iqr));
-        hi = max(x(x <= q3 + 1.5 * iqr));
-        patch([c-w c+w c+w c-w], [q1 q1 q3 q3], [0.85 0.9 1], 'EdgeColor', 'k');
-        plot([c-w c+w], [q2 q2], 'k-', 'LineWidth', 2);
-        plot([c c], [lo q1], 'k-');          plot([c c], [q3 hi], 'k-');
-        plot([c-w/2 c+w/2], [lo lo], 'k-');  plot([c-w/2 c+w/2], [hi hi], 'k-');
-        out = x(x < lo | x > hi);
-        if ~isempty(out), plot(c * ones(size(out)), out, 'r+'); end
-    end
-    xticks(1:k); xticklabels(labels); xlim([0.5 k + 0.5]);
-end
-
-function q = quantileSorted(xs, p)
-% Quantile by linear interpolation on an already sorted vector.
-    n = numel(xs);
-    pos = p * (n - 1) + 1;
-    lo = floor(pos); hi = ceil(pos);
-    q = xs(lo) + (pos - lo) * (xs(hi) - xs(lo));
+    pAdj(idx) = min(1, cummax((m:-1:1)' .* ps));
 end
