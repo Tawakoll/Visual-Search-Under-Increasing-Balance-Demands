@@ -1,6 +1,11 @@
 %% Load data from each participant
 clear all; clc; close all;
-dataPath = './Team9';
+scriptDir = fileparts(mfilename('fullpath'));
+if isfolder(fullfile(scriptDir, '..', '..', 'Team9'))
+    dataPath = fullfile(scriptDir, '..', '..', 'Team9');
+else
+    dataPath = './Team9';
+end
 
 % 1. Get a list of all items, filter for directories, and remove '.' and '..'
 participants = dir(dataPath);

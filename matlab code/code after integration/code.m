@@ -1,6 +1,12 @@
 clear all; clc; close all;
 
-BELL_TEST_folder = '.\BELL_TEST';
+roots = {fileparts(mfilename('fullpath')), fullfile(fileparts(mfilename('fullpath')), '..', '..'), ...
+         fullfile(fileparts(mfilename('fullpath')), 'Assignment1'), pwd, fullfile(pwd, '..', '..'), fullfile(pwd, 'Assignment1')};
+ok = find(cellfun(@(r) isfile(fullfile(r, 'participants.csv')), roots), 1);
+if isempty(ok), error('participants.csv not found. Set rootDir manually.'); end
+rootDir = roots{ok};
+
+BELL_TEST_folder = fullfile(rootDir, 'BELL_TEST');
 
 fileList = dir(BELL_TEST_folder);
 
@@ -23,9 +29,9 @@ fileList = dir(BELL_TEST_folder);
 
 %1. loop the subjects 1: 29
 
-opts = detectImportOptions('participants.csv');
+opts = detectImportOptions(fullfile(rootDir, 'participants.csv'));
   opts.DataLines = [2, inf];
-  participantsData = readtable('participants.csv', opts);
+  participantsData = readtable(fullfile(rootDir, 'participants.csv'), opts);
 subjectFolders = dir(fullfile(BELL_TEST_folder, 'S*'));
 subjectFolders = subjectFolders([subjectFolders.isdir]);
 
@@ -133,11 +139,6 @@ fprintf('Trial 18 (Last WB):  A=%.2f  B=%.2f  C=%.2f\n', mean_A(18), mean_B(18),
 
 % clear; clc; close all;
 
-roots = {fileparts(mfilename('fullpath')), fullfile(fileparts(mfilename('fullpath')), 'Assignment1'), ...
-         pwd, fullfile(pwd, 'Assignment1')};
-ok = find(cellfun(@(r) isfile(fullfile(r, 'participants.csv')), roots), 1);
-if isempty(ok), error('participants.csv not found. Set rootDir manually.'); end
-rootDir = roots{ok};
 fprintf('Using data folder: %s\n', rootDir);
 
 outDir = fullfile(rootDir, 'results_RQ3');
@@ -151,7 +152,7 @@ grpMarkers = {'o', 's', 'd'};
 grpOffsets = [-0.12 0 0.12];                      % small x-shift so error bars do not overlap
 
 %% DATA  
-P   = readtable(fullfile(rootDir, 'participants.csv'), 'Delimiter', ';', 'DecimalSeparator', ',', ...
+P   = readtable(fullfile(rootDir, 'participants.csv'), 'Delimiter', ';', ...
         'TextType', 'string', 'Encoding', 'UTF-8', 'VariableNamingRule', 'preserve');
 nP  = height(P);
 GRP = upper(strtrim(P.Group));
