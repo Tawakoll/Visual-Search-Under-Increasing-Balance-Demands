@@ -152,9 +152,17 @@ grpMarkers = {'o', 's', 'd'};
 grpOffsets = [-0.12 0 0.12];                      % small x-shift so error bars do not overlap
 
 %% DATA  
-P   = readtable(fullfile(rootDir, 'participants.csv'), 'Delimiter', ';', ...
-        'TextType', 'string', 'Encoding', 'UTF-8', 'VariableNamingRule', 'preserve');
+% participants.csv is read explicitly (header in line 1, data from line 2, every column as text).
+% Without this, MATLAB's auto-detection can take the first rows as header lines when the
+% Laterality Quotient has decimal commas, silently dropping S01-S03.
+optsP = detectImportOptions(fullfile(rootDir, 'participants.csv'), 'Delimiter', ';', ...
+        'Encoding', 'UTF-8', 'VariableNamingRule', 'preserve');
+optsP.VariableNamesLine = 1;
+optsP.DataLines = [2 Inf];
+optsP = setvartype(optsP, optsP.VariableNames, 'string');   % Laterality Quotient is not used in RQ3/RQ4
+P   = readtable(fullfile(rootDir, 'participants.csv'), optsP);
 nP  = height(P);
+assert(nP == 29, 'participants.csv: expected 29 participants, read %d', nP);
 GRP = upper(strtrim(P.Group));
 DATA = nan(nP, 4, 3);
 
