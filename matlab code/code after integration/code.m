@@ -324,6 +324,9 @@ pairs    = nchoosek(1:4, 2);
 pairName = CONDITIONS(pairs(:, 1))' + " vs " + CONDITIONS(pairs(:, 2))';
 omnibus  = table();                               % summary of omnibus tests
 
+
+XALL = cell(1, 4);
+
 %% ANALYSIS + FIGURES (one per metric)
 for v = 1:4
     complete = all(~isnan(DATA(:, :, v)), 2);     % participants with all 4 conditions for this metric
@@ -356,44 +359,47 @@ for v = 1:4
 
     writetable(desc, fullfile(outDir, sprintf('RQ4_%s_descriptives.csv', varNames{v})));
     writetable(post, fullfile(outDir, sprintf('RQ4_%s_posthoc.csv', varNames{v})));
+    XALL{v} = X;
 
-    % Figure: mean +/- SD per group across postural conditions
-    fig = figure('Color', 'w', 'Position', [100 100 700 450]); hold on;
+    % Figure: mean +/- SEM per group across postural conditions
+    fig = figure('Color', 'w', 'Position', [100 100 900 450]); hold on;
     h = gobjects(numel(groups), 1);
     for g = 1:numel(groups)
         Xg = X(Gc == groups(g), :);
         if isempty(Xg), continue; end
-        h(g) = errorbar((1:4) + grpOffsets(g), mean(Xg, 1), std(Xg, 0, 1), ['-' grpMarkers{g}], ...
+        sem = std(Xg, 0, 1) / sqrt(size(Xg, 1));
+        h(g) = errorbar((1:4) + grpOffsets(g), mean(Xg, 1), sem, ['-' grpMarkers{g}], ...
             'Color', grpColors(g, :), 'LineWidth', 1.8, 'CapSize', 6, ...
             'MarkerSize', 7, 'MarkerFaceColor', grpColors(g, :));
     end
     xticks(1:4); xticklabels(CONDITIONS); xlim([0.5 4.5]);
+    if ismember(varNames{v}, {'Area95', 'JERK'}), ylim([0 max(ylim)]); end
     xlabel('Postural condition'); ylabel(varLabels{v});
     valid = isgraphics(h);
-    legend(h(valid), grpLabels(valid), 'Location', 'best'); legend boxoff;
+    legend(h(valid), grpLabels(valid), 'Location', 'northeastoutside'); legend boxoff;
     title({varTitles{v}});
     grid on; box off;
+    lightStyle(fig);
     print(fig, fullfile(outDir, sprintf('RQ4_%s_groups.png', varNames{v})), '-dpng', '-r300');
-
-    XALL{v} = X; %#ok<SAGROW>
 end
 
 writetable(omnibus, fullfile(outDir, 'RQ4_omnibus_tests.csv'));
 disp(omnibus);
 
-%% FIGURE: pooled groups, individual participants (grey) + mean +/- SD (black)
+%% FIGURE: pooled groups, individual participants (light blue) + mean +/- SD (black)
 fig = figure('Color', 'w', 'Position', [100 100 1100 700]);
 for v = 1:4
     if numel(XALL) < v || isempty(XALL{v}), continue; end
     X = XALL{v};
     subplot(2, 2, v); hold on;
-    plot(1:4, X', '-', 'Color', [0.75 0.75 0.75]);
+    plot(1:4, X', '-', 'Color', [0.45 0.70 0.95]);
     errorbar(1:4, mean(X), std(X), '-ks', 'LineWidth', 2, 'CapSize', 8, 'MarkerFaceColor', 'k');
     xticks(1:4); xticklabels(CONDITIONS); xlim([0.5 4.5]);
     xlabel('Postural condition'); ylabel(varLabels{v});
     title(sprintf('%s (n = %d)', strrep(varNames{v}, '_', ' '), size(X, 1)));
     grid on; box off;
 end
+lightStyle(fig);
 print(fig, fullfile(outDir, 'RQ4_pooled_individuals.png'), '-dpng', '-r300');
 
 %% LOCAL FUNCTIONS
@@ -559,4 +565,21 @@ function pAdj = holmCorrection(p)
     m = numel(ps);
     pAdj = zeros(m, 1);
     pAdj(idx) = min(1, cummax((m:-1:1)' .* ps));
+end
+
+function lightStyle(fig)
+% Sfondo bianco dentro e fuori dagli assi, testi e assi neri, griglia grigia
+    set(fig, 'Color', 'w', 'InvertHardcopy', 'off');
+    ax = findall(fig, 'Type', 'axes');
+    for q = 1:numel(ax)
+        set(ax(q), 'Color', 'w', 'XColor', 'k', 'YColor', 'k', ...
+            'GridColor', [0.7 0.7 0.7], 'GridAlpha', 1);
+        ax(q).Title.Color  = 'k';
+        ax(q).XLabel.Color = 'k';
+        ax(q).YLabel.Color = 'k';
+    end
+    lg = findall(fig, 'Type', 'legend');
+    for q = 1:numel(lg)
+        set(lg(q), 'Color', 'w', 'TextColor', 'k');
+    end
 end
