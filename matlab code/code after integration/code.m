@@ -180,38 +180,26 @@ fprintf('Participants in list: %d | with all 4 conditions: %d\n', nP, sum(comple
 
 grpLabels = arrayfun(@(g) sprintf('Group %s (n = %d)', g, sum(Gc == g)), groups, 'UniformOutput', false);
 
-%% ANALYSIS + FIGURES 
+%% FIGURES + DESCRIPTIVES (one per variable)
 varNames  = {'Bells_pct', 'Bells', 'Errors'};
 varLabels = {'Correct bells (%)', 'Correct bells (n)', 'Errors (n)'};
 varTitles = {'Correct bells (%) by postural condition', ...
              'Number of correct bells by postural condition', ...
              'Number of errors by postural condition'};
-pairs = nchoosek(1:4, 2);
-pairName = CONDITIONS(pairs(:, 1))' + " vs " + CONDITIONS(pairs(:, 2))';
 
 for v = 1:3
     X = DATA(complete, :, v);                     % same participants for all variables
-    n = size(X, 1);
 
-    % Descriptive statistics (all groups pooled)
-    desc = table(CONDITIONS', mean(X)', std(X)', median(X)', ...
-        'VariableNames', {'Condition', 'Mean', 'SD', 'Median'});
-    fprintf('\n===== %s (n = %d) =====\n', varNames{v}, n);
+    % Descriptive statistics by group (mean and SD per condition)
+    desc = table();
+    for g = 1:numel(groups)
+        Xg = X(Gc == groups(g), :);
+        desc = [desc; table(repmat(groups(g), 4, 1), CONDITIONS', mean(Xg, 1)', std(Xg, 0, 1)', ...
+            repmat(size(Xg, 1), 4, 1), 'VariableNames', {'Group', 'Condition', 'Mean', 'SD', 'n'})]; %#ok<AGROW>
+    end
+    fprintf('\n===== %s =====\n', varNames{v});
     disp(desc);
-
-    % Repeated-measures ANOVA
-    A = rmAnova(X);
-    fprintf('RM-ANOVA: F(%d,%d) = %.3f, p = %.4f | Greenhouse-Geisser: eps = %.3f, p = %.4f | partial eta2 = %.3f\n', ...
-        A.df1, A.df2, A.F, A.p, A.eps, A.pGG, A.eta2p);
-
-    % Post-hoc: paired t-tests for the 6 pairs + Holm correction
-    [pRaw, tStat] = arrayfun(@(j) pairedT(X(:, pairs(j, 1)), X(:, pairs(j, 2))), (1:size(pairs, 1))');
-    post = table(pairName, tStat, pRaw, holmCorrection(pRaw), ...
-        'VariableNames', {'Pair', 't', 'p_raw', 'p_holm'});
-    disp(post);
-
     writetable(desc, fullfile(outDir, sprintf('RQ3_%s_descriptives.csv', varNames{v})));
-    writetable(post, fullfile(outDir, sprintf('RQ3_%s_posthoc.csv', varNames{v})));
 
     % Figure: mean +/- SD per group across postural conditions
     fig = figure('Color', 'w', 'Position', [100 100 700 450]); hold on;
@@ -229,6 +217,34 @@ for v = 1:3
     grid on; box off;
     print(fig, fullfile(outDir, sprintf('RQ3_%s_groups.png', varNames{v})), '-dpng', '-r300');
 end
+
+%% STATISTICAL ANALYSIS (RQ3): Group (A, B, C) x Postural condition (ST, AP, ML, FO)
+% Two-way MIXED ANOVA on the % of correct bells:
+%   - Group     = between-subjects factor (A, B, C)
+%   - Condition = within-subjects factor (ST, AP, ML, FO)
+% It tests (1) whether groups differ overall, (2) whether posture (condition) affects
+% performance, and (3) whether the effect of posture differs between groups (interaction).
+Y  = DATA(complete, :, 1);                               % participants x 4 conditions (% correct)
+MA = mixedAnova(Y, Gc);
+
+fprintf('\n===== RQ3: mixed ANOVA, %% correct bells (n = %d) =====\n', size(Y, 1));
+disp(MA.table);
+fprintf('Greenhouse-Geisser epsilon (used for Condition and Group x Condition): %.3f\n', MA.eps);
+writetable(MA.table, fullfile(outDir, 'RQ3_mixed_anova.csv'));
+
+% Post-hoc for the Group effect: Welch t-tests on each participant's mean over the 4 conditions + Holm
+y  = mean(Y, 2);
+yg = arrayfun(@(g) y(Gc == g), groups, 'UniformOutput', false);   % 1x3 cell, one vector per group
+fprintf('\nMean %% correct bells over the 4 conditions, by group:\n');
+for g = 1:numel(groups)
+    fprintf('Group %s (n = %d): %.2f +/- %.2f\n', groups(g), numel(yg{g}), mean(yg{g}), std(yg{g}));
+end
+gp    = nchoosek(1:numel(groups), 2);
+gName = groups(gp(:, 1))' + " vs " + groups(gp(:, 2))';
+[pW, tW] = arrayfun(@(j) welchT(yg{gp(j, 1)}, yg{gp(j, 2)}), (1:size(gp, 1))');
+postG = table(gName, tW, pW, holmCorrection(pW), 'VariableNames', {'Pair', 't', 'p_raw', 'p_holm'});
+disp(postG);
+writetable(postG, fullfile(outDir, 'RQ3_group_posthoc.csv'));
 
 %% CONTROL: mean % correct per group and condition
 G = cell2mat(arrayfun(@(g) mean(DATA(GRP == g, :, 1), 1, 'omitnan'), groups', 'UniformOutput', false));
@@ -295,8 +311,9 @@ for i = 1:nP
     end
 end
 
-% pairs    = nchoosek(1:4, 2);
-% pairName = CONDITIONS(pairs(:, 1))' + " vs " + CONDITIONS(pairs(:, 2))';
+% Pairs of conditions for the post-hoc tests (these two lines used to live in the RQ3 block)
+pairs    = nchoosek(1:4, 2);
+pairName = CONDITIONS(pairs(:, 1))' + " vs " + CONDITIONS(pairs(:, 2))';
 omnibus  = table();                               % summary of omnibus tests
 
 %% ANALYSIS + FIGURES (one per metric)
@@ -382,51 +399,6 @@ function S = readScores(f)
     S = S(~isnan(S.Trial), vars);
 end
 
-% function A = rmAnova(X)
-% % One-way repeated-measures ANOVA (X: n subjects x k conditions).
-% % p-values from the F distribution via betainc (no toolbox needed).
-%     [n, k] = size(X);
-%     gm   = mean(X(:));
-%     ssC  = n * sum((mean(X, 1) - gm) .^ 2);           % between conditions
-%     ssS  = k * sum((mean(X, 2) - gm) .^ 2);           % between subjects
-%     ssE  = sum((X(:) - gm) .^ 2) - ssC - ssS;         % error (condition x subject)
-%     df1  = k - 1;  df2 = (k - 1) * (n - 1);
-%     if ssE <= 0, F = 0; else, F = (ssC / df1) / (ssE / df2); end
-%     fP   = @(F, d1, d2) betainc(d2 / (d2 + d1 * F), d2 / 2, d1 / 2);   % upper tail of F
-% 
-%     % Greenhouse-Geisser epsilon (sphericity correction)
-%     C = cov(X);  m = mean(C(:));  rm = mean(C, 2);
-%     den = (k - 1) * (sum(C(:) .^ 2) - 2 * k * sum(rm .^ 2) + k ^ 2 * m ^ 2);
-%     if den > 0, eps = k ^ 2 * (trace(C) / k - m) ^ 2 / den; else, eps = 1; end
-%     eps = min(max(eps, 1 / (k - 1)), 1);
-% 
-%     A = struct('F', F, 'df1', df1, 'df2', df2, 'p', fP(F, df1, df2), ...
-%                'eps', eps, 'pGG', fP(F, df1 * eps, df2 * eps), 'eta2p', ssC / (ssC + ssE));
-% end
-% 
-% function [p, t] = pairedT(a, b)
-% % Two-sided paired t-test; p-value from the t distribution via betainc.
-%     d = a(:) - b(:);
-%     n = numel(d);
-%     sd = std(d);
-%     if sd == 0
-%         if mean(d) == 0, t = 0; p = 1; else, t = Inf; p = 0; end
-%         return
-%     end
-%     t  = mean(d) / (sd / sqrt(n));
-%     df = n - 1;
-%     p  = betainc(df / (df + t ^ 2), df / 2, 0.5);
-% end
-% 
-% function pAdj = holmCorrection(p)
-% % Holm-Bonferroni correction
-%     [ps, idx] = sort(p(:));
-%     m = numel(ps);
-%     pAdj = zeros(m, 1);
-%     pAdj(idx) = min(1, cummax((m:-1:1)' .* ps));
-% end
-
-%% LOCAL FUNCTIONS
 function f = findIMU(folder, pid, trialNum)
 % Handles 'S01_14_imu_filtered.csv', 'S01 14_imu_filtered.csv' and wildcard fallback
     f = '';
@@ -510,6 +482,66 @@ function [p, t] = pairedT(a, b)
     end
     t  = mean(d) / (sd / sqrt(n));
     df = n - 1;
+    p  = betainc(df / (df + t ^ 2), df / 2, 0.5);
+end
+
+function A = mixedAnova(Y, g)
+% Two-way mixed ANOVA: Group (between subjects) x Condition (within subjects).
+% Y: N subjects x k conditions; g: N x 1 string with the group of each subject.
+% p-values from the F distribution via betainc (no toolbox needed).
+% Greenhouse-Geisser correction (from the pooled within-group covariance) for the
+% Condition and Group x Condition effects.
+    [N, k] = size(Y);
+    lv = unique(g, 'stable');  a = numel(lv);
+    nj = arrayfun(@(l) sum(g == l), lv);  nj = nj(:);
+    gm = mean(Y(:));
+
+    cellM = zeros(a, k);                                  % group x condition means
+    for j = 1:a, cellM(j, :) = mean(Y(g == lv(j), :), 1); end
+
+    ssBS  = k * sum((mean(Y, 2) - gm) .^ 2);              % between subjects
+    ssG   = k * sum(nj .* (mean(cellM, 2) - gm) .^ 2);    % Group
+    ssSG  = ssBS - ssG;                                   % subjects within groups (error for Group)
+    ssC   = N * sum((mean(Y, 1) - gm) .^ 2);              % Condition
+    ssCell = sum(nj .* sum((cellM - gm) .^ 2, 2));
+    ssGC  = ssCell - ssG - ssC;                           % Group x Condition
+    ssE   = sum((Y(:) - gm) .^ 2) - ssBS - ssC - ssGC;    % Condition x subjects within groups
+
+    dfG = a - 1;  dfC = k - 1;  dfGC = (a - 1) * (k - 1);
+    dfSG = N - a;  dfE = (N - a) * (k - 1);
+    F   = [(ssG / dfG) / (ssSG / dfSG); (ssC / dfC) / (ssE / dfE); (ssGC / dfGC) / (ssE / dfE)];
+    df1 = [dfG; dfC; dfGC];
+    df2 = [dfSG; dfE; dfE];
+
+    % Greenhouse-Geisser epsilon from the pooled within-group covariance matrix
+    Sp = zeros(k);
+    for j = 1:a, Sp = Sp + (nj(j) - 1) * cov(Y(g == lv(j), :)); end
+    Sp = Sp / (N - a);
+    mS = mean(Sp(:));  rS = mean(Sp, 2);
+    den = (k - 1) * (sum(Sp(:) .^ 2) - 2 * k * sum(rS .^ 2) + k ^ 2 * mS ^ 2);
+    if den > 0, epsGG = k ^ 2 * (trace(Sp) / k - mS) ^ 2 / den; else, epsGG = 1; end
+    epsGG = min(max(epsGG, 1 / (k - 1)), 1);
+
+    fP  = @(F, d1, d2) betainc(d2 ./ (d2 + d1 .* F), d2 / 2, d1 / 2);   % upper tail of F
+    p   = fP(F, df1, df2);
+    pGG = [p(1); fP(F(2:3), df1(2:3) * epsGG, df2(2:3) * epsGG)];       % no correction for Group
+    eta = [ssG / (ssG + ssSG); ssC / (ssC + ssE); ssGC / (ssGC + ssE)]; % partial eta squared
+
+    A.table = table(["Group"; "Condition"; "Group x Condition"], F, df1, df2, p, pGG, eta, ...
+        'VariableNames', {'Effect', 'F', 'df1', 'df2', 'p', 'p_GG', 'eta2p'});
+    A.eps = epsGG;
+end
+
+function [p, t] = welchT(a, b)
+% Two-sided Welch t-test (unequal variances); p via betainc with Welch-Satterthwaite df
+    va = var(a) / numel(a);
+    vb = var(b) / numel(b);
+    if va + vb == 0
+        if mean(a) == mean(b), t = 0; p = 1; else, t = Inf; p = 0; end
+        return
+    end
+    t  = (mean(a) - mean(b)) / sqrt(va + vb);
+    df = (va + vb) ^ 2 / (va ^ 2 / (numel(a) - 1) + vb ^ 2 / (numel(b) - 1));
     p  = betainc(df / (df + t ^ 2), df / 2, 0.5);
 end
 
