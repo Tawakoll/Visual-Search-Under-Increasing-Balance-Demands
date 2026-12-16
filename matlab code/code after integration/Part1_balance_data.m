@@ -7,37 +7,37 @@ else
     dataPath = './Team9';
 end
 
-% 1. Get a list of all items, filter for directories, and remove '.' and '..'
+
 participants = dir(dataPath);
 participants = participants([participants.isdir] & ~ismember({participants.name}, {'.', '..'}));
 
 % Initialize a structure array to hold all organized data
 allData = struct();
 
-% 2. Loop through each participant folder
+%Loop through each participant folder
 for p = 1:length(participants)
     participantName = participants(p).name;
     participantFolder = fullfile(dataPath, participantName);
     
-    % 3. Find files containing 'EC' and 'EO' in their names
+    %Find files containing 'EC' and 'EO' in their names
     ecFiles = dir(fullfile(participantFolder, '*EC*.csv'));
     eoFiles = dir(fullfile(participantFolder, '*EO*.csv'));
     
-    % 4. Read the EC files using readtable
+    %Read the EC files using readtable
     ecTables = cell(1, length(ecFiles)); % Pre-allocate cell array
     for i = 1:length(ecFiles)
         filePath = fullfile(participantFolder, ecFiles(i).name);
         ecTables{i} = readtable(filePath);
     end
     
-    % 5. Read the EO files using readtable
+    %Read the EO files using readtable
     eoTables = cell(1, length(eoFiles));
     for i = 1:length(eoFiles)
         filePath = fullfile(participantFolder, eoFiles(i).name);
         eoTables{i} = readtable(filePath);
     end
     
-    % 6. Store everything neatly in the structure
+    %Store everything in the structure
     allData(p).ParticipantID = participantName;
     allData(p).EC_Data = ecTables;
     allData(p).EO_Data = eoTables;
@@ -68,9 +68,7 @@ chi_sqrt = sqrt(chi_val); % Approx 2.4478
 for p = 1:length(allData)
     participantName = allData(p).ParticipantID;
     
-    % ==========================================
-    % 1. DETERMINE GLOBAL LIMITS FOR NORMALIZATION
-    % ==========================================
+    % DETERMINE GLOBAL LIMITS FOR NORMALIZATION
     max_acc = 0;
     max_time = 0;
     all_trials = [allData(p).EC_Data, allData(p).EO_Data];
@@ -89,9 +87,7 @@ for p = 1:length(allData)
     % Add a 10% padding buffer to the axis limits for clean plotting
     max_acc = max_acc * 1.1; 
     
-    % ==========================================
-    % 2. PLOT 1: ACCELERATION OSCILLATIONS OVER TIME
-    % ==========================================
+    %PLOT 1: ACCELERATION OSCILLATIONS OVER TIME
     figure('Name', sprintf('Time-Series Oscillations: Participant %s', participantName), ...
            'Position', [50, 450, 1400, 400]);
     
@@ -125,9 +121,7 @@ for p = 1:length(allData)
     end
     sgtitle(sprintf('Acceleration Oscillations: Participant %s', participantName), 'FontSize', 14, 'FontWeight', 'bold');
     
-    % ==========================================
-    % 3. PLOT 2: AP-ML DISTRIBUTION & 95% ELLIPSES
-    % ==========================================
+    %PLOT 2: AP-ML DISTRIBUTION & 95% ELLIPSES
     figure('Name', sprintf('AP-ML Distributions: Participant %s', participantName), ...
            'Position', [50, 50, 1400, 800]);
     

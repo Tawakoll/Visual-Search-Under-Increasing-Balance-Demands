@@ -4,7 +4,7 @@
 
 All MATLAB scripts are in `matlab code/`:
 
-- `matlab code/code after integration/` holds the final scripts: `Part1_balance_data.m` for the Part 1 quiet-standing balance analysis (`./Team9`) and `code.m` for the integrated Part 2 dual-task analysis covering RQ1 through RQ4 (`./BELL_TEST` and `participants.csv`).
+- `matlab code/code after integration/` holds the final scripts: `Part1_balance_data.m` for the Part 1 quiet-standing balance analysis (`./Team9`), `code.m` for the integrated Part 2 dual-task analysis covering RQ1 through RQ4 (`./BELL_TEST` and `participants.csv`), and `Assignment2_analyze_handedness.m` for the Assignment 2 analysis (`./MOCAP_DATA`) .
 - `matlab code/code before integration/` keeps the separate scripts from before the merge (`Part1_balance_data.m`, `RQ1_RQ2.m`, `RQ3.m`, and `RQ4.m`).
 
 ## Research questions (Part 2: Cognitive-motor dual-task analysis)
@@ -38,3 +38,8 @@ Uses trunk IMU signals recorded during the Bell Test to characterize trunk sway 
 ## Part 1: Static postural assessment (EO vs EC)
 
 Quantifies trunk motion during quiet standing with Eyes Open (`EO`) and Eyes Closed (`EC`) from the team's trunk IMU recordings in `./Team9` (`matlab code/code after integration/Part1_balance_data.m`).
+
+
+## Assignment 2 : Handedness
+
+Detect which side of the screen has been touched by which hand using markerless MOCAP data. 
